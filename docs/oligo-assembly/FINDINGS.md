@@ -49,3 +49,11 @@ Vocabulary for the HTML report Main Finding and Detail columns.
 | 5 | Combine 2A and 4B for each original oligo |
 
 Step 6 on the flowchart is a pool classification rule. The current product report does not impose a pool verdict. It shows oligo counts only.
+
+## Coordinate-specific attribution
+
+OliGraph records the start, end, and strand of every source oligo in each contig. Step 4B intersects these placements with each final uncleared COMMEC hit. Only source oligos with a nonempty intersection inherit the concern. A hit in a shared overlap implicates both contributing oligos. Reverse-strand placements return evidence in original oligo coordinates.
+
+![Coordinate-specific attribution for a localized hit, a shared overlap, and a reverse-strand placement](attribution.png)
+
+Run `python make_attribution_figure.py` from this directory to regenerate the PNG and PDF. The script requires Matplotlib and uses synthetic coordinates. It does not run COMMEC or OliGraph.
