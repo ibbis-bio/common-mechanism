@@ -535,3 +535,45 @@ def test_import_list_info_invalid_use_column(tmp_path):
     )
     import_control_lists(str(d))
     assert "BAD" not in ld.CONTROL_LISTS
+
+
+def test_ignore_from_one_list_does_not_drop_another_lists_controlled_taxid(tmp_path):
+    """A taxid any list controls must survive another list's ignored_taxids.csv."""
+    other = _make_valid_list_dir(
+        tmp_path,
+        dirname="otherlist",
+        list_info=[
+            {
+                "list_name": "OtherList",
+                "list_acronym": "OL",
+                "list_url": "http://example.com",
+                "region_name": "Australia",
+                "region_code": "AU",
+                "use": "EXPORT",
+            }
+        ],
+        taxids=[
+            {
+                "category": "Viruses",
+                "display_name": "Other Virus",
+                "tax_id": "22222",
+                "list_acronym": "OL",
+                "species": "OtherSpecies",
+                "genus": "OtherGenus",
+            }
+        ],
+        ignored=[
+            {"child_taxid": "50", "ignored_taxid": "11320"},
+            {"child_taxid": "51", "ignored_taxid": "33333"},
+        ],
+    )
+    mine = _make_valid_list_dir(tmp_path, dirname="mylist")
+
+    assert import_control_lists(str(other)) is True
+    assert import_control_lists(str(mine)) is True
+    tidy_control_list_data()
+
+    # 11320 is controlled by TL, so OL's ignore must not apply to it.
+    assert "11320" not in ld.IGNORED_ACCESSION
+    # 33333 is controlled by nobody, so it stays ignored.
+    assert "33333" in ld.IGNORED_ACCESSION
