@@ -5,7 +5,14 @@ import numpy as np
 import pandas as pd
 import pytest
 
-from commec.tools.blast_tools import read_blast
+import commec.control_list.list_data as ld
+from commec.control_list.containers import ControlList, ListMode
+from commec.control_list.initialisation import tidy_control_list_data
+from commec.tools.blast_tools import (
+    get_controlled_labels,
+    read_blast,
+    split_by_tax_id,
+)
 
 
 @pytest.fixture
@@ -57,3 +64,52 @@ def lineage_df():
             ],
         }
     )
+
+
+@pytest.fixture
+def controlled_and_ignored():
+    """L1 controls 11320; 32630 (synthetic construct) is pooled into the ignore set."""
+    ld.clear()
+    assert ld.add_control_list(
+        ControlList(
+            "list01",
+            "Listus Singlus",
+            "L1",
+            "www.l1.com",
+            "NZ",
+            ListMode.COMPLIANCE,
+            "EXPORT",
+        )
+    )
+    ld.add_control_list_annotations(
+        pd.DataFrame(
+            [
+                {
+                    "category": "Viruses",
+                    "display_name": "Influenza A virus",
+                    "tax_id": "11320",
+                    "list_acronym": "L1",
+                }
+            ]
+        )
+    )
+    ld.add_ignored_accession_data(pd.DataFrame([{"ignored_taxid": "32630"}]))
+    tidy_control_list_data()
+    yield
+    ld.clear()
+
+
+def _one_hit(tax_ids):
+    return pd.DataFrame([{"subject tax ids": tax_ids, "subject title": "SUBJECT"}])
+
+
+def test_multi_taxid_hit_keeps_its_controlled_assignment(controlled_and_ignored):
+    """An ignored assignment must not take the controlled one down with it."""
+    labelled = get_controlled_labels(_one_hit("11320;32630"))
+    assert list(labelled["subject tax ids"]) == ["11320"]
+    assert labelled["regulated"].all()
+
+
+def test_hit_with_only_ignored_assignments_is_dropped(controlled_and_ignored):
+    """A hit with nothing left after exclusion still goes."""
+    assert split_by_tax_id(_one_hit("32630")).empty
