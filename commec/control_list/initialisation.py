@@ -303,6 +303,11 @@ def tidy_control_list_data():
     """
     ld.ACCESSION_MAP.drop_duplicates()
 
+    # IGNORED_ACCESSION pools every list's ignored_taxids.csv with no record of which
+    # list each entry came from, so one list's out-of-scope taxid would silently drop
+    # hits for another list that controls it. A control annotation wins over an ignore.
+    ld.IGNORED_ACCESSION -= set(ld.CONTROL_LIST_ANNOTATIONS["tax_id"])
+
     # Reindex the data based on the accession type column.
     # Currently taxid is used as the only accession format.
     # Future versions will index based on accession more generally here.

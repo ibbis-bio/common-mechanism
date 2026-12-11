@@ -195,16 +195,6 @@ def get_controlled_labels(
     # Deal with multiple taxids entries, including removing ignored taxids.
     blast = split_by_tax_id(blast, taxids_column_name)
 
-    # Build a mapping {taxid: ignoriness} and Map back to the dataframe
-    taxids_to_ignore = {
-        taxid: cl.should_ignore(taxid) for taxid in blast[taxids_column_name].unique()
-    }
-    logger.debug(
-        "Removing %s ignored taxids: \n%s", len(taxids_to_ignore), taxids_to_ignore
-    )
-    ignored_mask = blast[taxids_column_name].map(taxids_to_ignore)
-    blast = blast[~ignored_mask]
-
     # Build a mapping {taxid: truthiness} and Map back to the dataframe
     taxid_to_regulated = {
         taxid: cl.is_regulated(taxid) for taxid in blast[taxids_column_name].unique()
@@ -228,7 +218,7 @@ def split_by_tax_id(blast: pd.DataFrame, taxids_col_name="subject tax ids"):
     """
     Some results will have multiple tax ids listed in a semicolon-separated list.
     These are handled depending on context:
-    * If any of the taxids should be ignored, we ignore that entire row.
+    * Ignored taxids are dropped from the row, and the row itself only if none remain.
     * If the row is labelled as MULTISPECIES, we substitute the taxid with that information.
     * If the row has more than 100 taxids, we treat as MULTISPECIES.
     * The row is split into many rows for any remaining valid taxids.
@@ -236,10 +226,11 @@ def split_by_tax_id(blast: pd.DataFrame, taxids_col_name="subject tax ids"):
     # Create a list to hold all rows, including split ones
     new_rows = []
     for _, row in blast.iterrows():
-        tax_ids = str(row[taxids_col_name]).split(";")
-
-        # We don't care for any multiple taxid entry that hits an ignored taxid.
-        if any(cl.should_ignore(taxid) for taxid in tax_ids):
+        # Exclude per taxonomy assignment, not per row: a hit assigned both a
+        # controlled and an ignored taxid must keep its regulated evidence.
+        all_tax_ids = str(row[taxids_col_name]).split(";")
+        tax_ids = [taxid for taxid in all_tax_ids if not cl.should_ignore(taxid)]
+        if not tax_ids:
             continue
 
         if str(row["subject title"]).startswith("MULTISPECIES:"):
@@ -252,26 +243,32 @@ def split_by_tax_id(blast: pd.DataFrame, taxids_col_name="subject tax ids"):
             new_rows.append(new_row)
             continue
 
-        if len(tax_ids) > 100:
+        # Counted before exclusion: a hit BLAST assigned to this many taxa is
+        # uninformative however many of them survive.
+        if len(all_tax_ids) > 100:
             logger.debug(
-                "     Treating %i multi-taxid entry as MULTISPECIES", len(tax_ids)
+                "     Treating %i multi-taxid entry as MULTISPECIES", len(all_tax_ids)
             )
             new_row = row.copy()
             new_row[taxids_col_name] = "MULTISPECIES"
             new_rows.append(new_row)
             continue
 
-        if len(tax_ids) > 1:
-            logger.debug("     Splitting %i multi-taxid entry", len(tax_ids))
-            # If there are multiple tax IDs, create a new row for each controlled one
-            for tax_id in tax_ids:
-                new_row = row.copy()
-                new_row[taxids_col_name] = tax_id
-                new_rows.append(new_row)
+        # A row that held one tax id all along is kept as read, dtype included.
+        if len(all_tax_ids) == 1:
+            new_rows.append(row)
             continue
 
-        # If there's only one tax ID, keep the original row
-        new_rows.append(row)
+        logger.debug(
+            "     Splitting %i multi-taxid entry into %i",
+            len(all_tax_ids),
+            len(tax_ids),
+        )
+        # One row per surviving tax id, the sole survivor of an exclusion included.
+        for tax_id in tax_ids:
+            new_row = row.copy()
+            new_row[taxids_col_name] = tax_id
+            new_rows.append(new_row)
 
     # Create a new DataFrame from the list of rows
     split = pd.DataFrame(new_rows)
